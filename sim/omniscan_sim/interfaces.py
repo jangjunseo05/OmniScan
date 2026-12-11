@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 
 import numpy as np
@@ -272,10 +272,9 @@ class Workcell:
     clock: Clock
     perception: Perception
     pusher: Pusher
-    picker: Picker
-    scan_station: ScanStation
-    scan_target: PlaceTarget
-    tray_target: PlaceTarget
     work_zone: tuple[tuple[float, float], tuple[float, float]]  # (x 범위, y 범위)
     surface: tuple[tuple[float, float], tuple[float, float]]
-    extras: dict = field(default_factory=dict)
+    picker: Picker | None = None
+    scan_station: ScanStation | None = None
+    scan_target: PlaceTarget | None = None
+    tray_target: PlaceTarget | None = None
