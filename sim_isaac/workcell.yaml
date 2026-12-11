@@ -1,7 +1,7 @@
 # 작업 셀 치수 설정. 길이 mm, 무게 g, 각도 deg.
-# "임시값"은 실측 전 가정이다. 컨베이어·그리퍼를 잰 뒤 이 파일만 고치면 장면에 반영된다.
+# "임시값"은 실측 전 가정이다. 나머지를 잰 뒤 이 파일만 고치면 장면에 반영된다.
 #
-# 좌표: 트레이 중심이 (0, 0). x는 벨트 진행 방향, y는 로봇 반대쪽, z는 위.
+# 좌표: 트레이 중심이 (0, 0). x는 벨트 진행 방향, z는 위. Arm 1은 -y 쪽, Arm 2는 +y 쪽에서 트레이를 마주 본다.
 # 트레이 바닥, 벨트 윗면, 로봇 베이스 바닥은 같은 높이(plane_height)에 둔다.
 
 plane_height: 60            # 임시값: 책상에서 벨트 윗면까지 높이
@@ -12,36 +12,45 @@ tray:
   wall_thickness: 4
 
 belt:
-  start_x: 130              # 임시값
-  length: 600               # 임시값
-  width: 150                # 임시값
+  start_x: 110              # 임시값: 트레이 벽에서 조금 띄운 자리
+  length: 450               # 실측 (2026-12-11)
+  width: 150                # 실측 (2026-12-11)
   speed: 70                 # mm/s
-  stop_guide_x: 620         # Arm 2가 집는 위치의 멈춤 가이드
 
-arm1:
+scan_slot_xy: [170, 0]      # Arm 2가 박스를 내려놓고 스캔 카메라가 읽는 자리
+
+arm1:                       # 밀기, 턴테이블로 옮기기
   axis_xy: [0, -160]        # 어깨 회전축 위치
-  drop_xy: [170, 0]         # 벨트에 내려놓는 위치
-arm2:
-  axis_xy: [700, -280]
+  facing: 90                # 어깨가 0도일 때 팔이 향하는 방향 (x축 기준)
+arm2:                       # 집어서 스캔 슬롯에 놓기, 격리
+  axis_xy: [0, 160]
+  facing: -90
 
 turntable:
-  center_xy: [940, -280]
+  center_xy: [-180, 0]
   diameter: 120
   height: 20
+
+isolation:                  # 유형별 격리 트레이
+  size: [100, 60]
+  trays:
+    - {name: new_product, xy: [-190, 165]}     # 신상품
+    - {name: barcode_damage, xy: [190, 130]}   # 바코드 훼손
+    - {name: item_damage, xy: [190, 200]}      # 물건 파손
 
 cameras:
   top:                      # Astra S. 트레이 바닥에서의 높이
     distance: 525
     hfov: 60
     resolution: [640, 480]
-  side:                     # 트레이 중심까지 거리, 45도 위에서 내려다봄
+  side:                     # 트레이 중심까지 거리. 두 팔이 없는 턴테이블 쪽에서 내려다봄
     distance: 500
     elevation: 45
     hfov: 60
     resolution: [1920, 1080]
-  scan:
-    x: 350
+  scan:                     # 스캔 슬롯까지 거리. 팔과 부딪히지 않게 벨트 하류 쪽에서 비스듬히 내려다봄
     distance: 250
+    elevation: 45
     hfov: 60
     resolution: [1920, 1080]
   inspect:
@@ -51,7 +60,7 @@ cameras:
     resolution: [1920, 1080]
 
 box:
-  size: [80, 40, 40]        # 임시값: 길이, 폭, 높이
+  size: [80, 40, 40]        # 길이, 폭, 높이. 벨트 폭 150에서 한 바퀴 돌아도 양옆 30이 남는 크기. 그리퍼를 잰 뒤 확정
   wall: 1.5                 # 골판지 두께
   shell_mass: 10            # 임시값: 빈 박스 무게
   friction_static: 0.5      # 임시값: 실물에서 재서 바꿔야 함
@@ -84,5 +93,5 @@ pile:
   - {product: 2, xy: [38, 0],    layer: 0, yaw: 90, barcode: bottom}
   - {product: 3, xy: [-10, 0],   layer: 1, yaw: 25, barcode: top}
 
-belt_box: {product: 4, x: 350, yaw: 15, barcode: top}
-table_box: {product: 2, yaw: 30, barcode: side}
+slot_box: {product: 4, yaw: 90, barcode: top}    # 바코드 막대가 스캔 카메라 쪽으로 뻗는 방향
+table_box: {product: 2, yaw: 90, barcode: side}
