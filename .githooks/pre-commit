@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# 커밋 전 검사. 켜는 방법(레포를 받은 뒤 한 번): git config core.hooksPath .githooks
+# 1) main 브랜치에 직접 커밋하는 것을 막는다.
+# 2) 10MB가 넘는 파일을 커밋하는 것을 막는다.
+
+branch=$(git symbolic-ref --short HEAD 2>/dev/null)
+if [ "$branch" = "main" ]; then
+  echo "[OmniScan] main 브랜치에는 직접 커밋하지 않습니다. (Do not commit on main.)"
+  echo "           브랜치를 만드세요: git switch -c feat/short-name"
+  exit 1
+fi
+
+limit=$((10 * 1024 * 1024))
+blocked=0
+while IFS= read -r -d '' f; do
+  size=$(git cat-file -s ":$f" 2>/dev/null || echo 0)
+  if [ "$size" -gt "$limit" ]; then
+    echo "[OmniScan] 10MB가 넘는 파일입니다: $f ($((size / 1048576))MB) (File over 10MB.)"
+    blocked=1
+  fi
+done < <(git diff --cached --name-only --diff-filter=AM -z)
+
+if [ "$blocked" -ne 0 ]; then
+  echo "           큰 파일은 외부 저장소에 올리고 링크를 문서에 적습니다. CONTRIBUTING.md 참고."
+  exit 1
+fi
+exit 0

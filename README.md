@@ -57,7 +57,8 @@
 | [프로젝트 계획서](docs/프로젝트_계획서.md) | 배경, 문제 정의, 가설, 범위, 시스템 구성, KPI, 역할, 예산, 일정 |
 | [구현 과제 정리](docs/구현_과제.md) | 구현 시 해결해야 할 과제의 우선순위, 근거 계산, 1주차 선행 실험 |
 | [유사 사례 조사](docs/유사_사례_조사.md) | 같은 문제를 다룬 기업·사례 상위 3개, CJ대한통운 × 리얼월드 자료, 프로젝트에 주는 인사이트 |
-| [시뮬레이션 작업 지시서](docs/시뮬레이션_작업_지시서.md) | MuJoCo로 축 1의 흐름을 먼저 만들고 지표를 재기 위한 환경 준비, 마일스톤, 완료 기준 |
+| [시뮬레이션 결과](docs/시뮬레이션_결과.md) | MuJoCo에서 축 1의 흐름을 돌려 잰 지표, 사용한 가정, 실패 사례 |
+| [시뮬레이션 작업 지시서](docs/시뮬레이션_작업_지시서.md) | 위 시뮬레이션 작업의 지시서 (완료, 기록용) |
 | [프로젝트 계획 발표 자료](docs/OmniScan-Flow_프로젝트계획_발표.pptx) | 19장 발표 자료 (Pretendard 폰트 필요) |
 | [초기 기획서](docs/reference/초기_기획서.pdf) | 팀이 처음 정리한 기획 초안 |
 
@@ -71,21 +72,26 @@ docs/
   구현_과제.md
   유사_사례_조사.md
   시뮬레이션_작업_지시서.md
+  시뮬레이션_결과.md
+  작업/         개인 작업 공간 (GitHub 아이디별 폴더)
   OmniScan-Flow_프로젝트계획_발표.pptx
   assets/       README에 쓰는 이미지
   reference/    초기 기획서와 원본 다이어그램·이미지
 ```
 
-코드는 구현을 시작하면서 추가합니다. 시뮬레이션 코드는 `sim/` 폴더에 둡니다.
+시뮬레이션 코드는 `sim/` 폴더에 있습니다. 설치와 실행 방법은 [sim/README.md](sim/README.md)를 봅니다.
 
-## 시뮬레이션 시작하기
-
-실제 장비 없이 MuJoCo에서 먼저 검증합니다. 새 컴퓨터에서 이 레포를 받은 뒤 Claude Code를 열면 `CLAUDE.md`를 읽고 [시뮬레이션 작업 지시서](docs/시뮬레이션_작업_지시서.md)의 순서대로 진행합니다.
+## 처음 받았을 때
 
 ```bash
 git clone https://github.com/jangjunseo05/OmniScan.git
 cd OmniScan
+git config core.hooksPath .githooks
+git config pull.ff only
+git config fetch.prune true
 ```
+
+작업을 시작하기 전에 [깃 사용 규칙](CONTRIBUTING.md)을 읽습니다.
 
 ## 알아둘 점
 
