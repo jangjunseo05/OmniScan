@@ -427,3 +427,29 @@ def build_model(cfg: Config, boxes: list[BoxSpec]) -> tuple[mujoco.MjModel, Scen
 
     model = world.compile()
     return model, info
+
+
+def box_at(
+    box_id: int,
+    size: tuple[float, float, float],
+    x: float,
+    y: float,
+    yaw: float = 0.0,
+    z_bottom: float = 0.0,
+    barcode_face: str = "top",
+    mass: float = 0.06,
+    flipped: bool = False,
+) -> BoxSpec:
+    """손으로 장면을 만들 때 쓰는 박스. `flipped`면 위아래를 뒤집어 놓는다."""
+    quat = yaw_to_quat(yaw)
+    if flipped:  # x축 둘레로 180도 돌린 뒤 yaw를 적용한다
+        w, z = quat[0], quat[3]
+        quat = np.array([0.0, w, z, 0.0])
+    return BoxSpec(
+        id=box_id,
+        size=tuple(float(v) for v in size),
+        mass=mass,
+        pos=(float(x), float(y), float(z_bottom) + size[2] / 2.0 + 0.001),
+        quat=tuple(float(v) for v in quat),
+        barcode_face=barcode_face,
+    )
