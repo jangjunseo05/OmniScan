@@ -8,7 +8,7 @@ from .ik import ArmKinematics, ArmMount, GripperGeometry
 from .interfaces import PlaceTarget, Workcell
 from .perception_gt import GroundTruthPerception
 from .primitives import ArmDriver, IKPicker, IKPusher, MotionParams
-from .sim_backend import SimGraspMonitor, SimScanStation, SimWorld
+from .sim_backend import SimGraspMonitor, SimIsolationStation, SimScanStation, SimWorld
 
 _KINEMATICS: ArmKinematics | None = None
 _GRIPPER: GripperGeometry | None = None
@@ -49,4 +49,5 @@ def make_workcell(world: SimWorld) -> Workcell:
         scan_station=SimScanStation(world),
         scan_target=PlaceTarget((float(slot.center[0]), float(slot.center[1])), math.radians(float(slot.yaw))),
         tray_target=PlaceTarget((float(tray.center[0]), float(tray.center[1])), 0.0),
+        isolation=SimIsolationStation(world),
     )

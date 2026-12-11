@@ -100,9 +100,14 @@ def test_useless_and_reversing_pushes_are_filtered():
     record = PushRecord(0, 3, (0.0, 0.0), (1.0, 0.0), 0.05, 0, 0, 2, 2, 1.0)
     back = PushAction(start=(0.1, 0.0), direction=(-1.0, 0.0), distance=0.05, height=0.01, target_id=3)
     assert _reverses(back, record) and not _reverses(other, record) and not _reverses(back, None)
+    # 직전 밀기에 함께 밀려간 박스를 반대로 되미는 것도 막는다(붙은 두 박스를 번갈아 미는 경우).
+    chained = PushRecord(0, 3, (0.0, 0.0), (1.0, 0.0), 0.05, 0, 0, 2, 2, 1.0, moved_ids=(3, 4))
+    back_other = PushAction(start=(0.2, 0.0), direction=(-1.0, 0.0), distance=0.05, height=0.01, target_id=4)
+    unrelated = PushAction(start=(0.2, 0.0), direction=(-1.0, 0.0), distance=0.05, height=0.01, target_id=5)
+    assert _reverses(back_other, chained) and not _reverses(unrelated, chained) and not _reverses(back_other, record)
 
 
-@pytest.mark.parametrize("module", ["task.py", "push_policy.py", "interfaces.py", "geometry.py"])
+@pytest.mark.parametrize("module", ["task.py", "push_policy.py", "metrics.py", "interfaces.py", "geometry.py"])
 def test_task_logic_does_not_import_mujoco(module):
     """작업 논리는 장비를 모른다: mujoco와 시뮬레이션 구현을 import하지 않는다."""
     source = (Path(__file__).resolve().parent.parent / "omniscan_sim" / module).read_text(encoding="utf-8")
