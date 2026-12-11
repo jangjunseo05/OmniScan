@@ -13,7 +13,7 @@ import numpy as np
 from .config import Config
 from .ik import ARM_JOINTS, GRIPPER_JOINT
 from .ik import angle_diff
-from .interfaces import Camera, CameraFrame, Clock, GraspMonitor, PlacementJudgement, RobotArm, ScanStation
+from .interfaces import Camera, CameraFrame, Clock, GraspMonitor, IsolationStation, PlacementJudgement, RobotArm, ScanStation
 from .scene import BARCODE_AXES
 from .scene import ARM_NAMES, PARKING_X, BoxSpec, SceneInfo, build_model, generate_pile
 
@@ -174,6 +174,26 @@ class SimScanStation(ScanStation):
 
     def discharge(self, box_id: int) -> None:
         self.world.remove_box(box_id)
+
+
+class SimIsolationStation(IsolationStation):
+    """격리 트레이. 넘긴 박스는 장면에서 치운다(사람이 가져간 것으로 본다)."""
+
+    def __init__(self, world: "SimWorld"):
+        self.world = world
+        tray = world.cfg.isolation_tray
+        self.center = np.array(tray.center, dtype=float)
+        self.half = np.array(tray.size, dtype=float) / 2.0
+
+    def contains(self, box_id: int) -> bool:
+        if box_id in self.world.removed:
+            return False
+        pos = self.world.box_pos(box_id)
+        return bool(np.all(np.abs(pos[:2] - self.center) <= self.half) and pos[2] > -0.005)
+
+    def hand_over(self, box_id: int) -> None:
+        if box_id not in self.world.removed:
+            self.world.remove_box(box_id)
 
 
 class SimWorld:

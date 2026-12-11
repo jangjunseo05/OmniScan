@@ -294,6 +294,7 @@ class GripperGeometry:
     def _clear_gaps(self, depth: float) -> np.ndarray:
         """각도별로, 손가락 끝에서 `depth`만큼 위까지의 구간에서 가장 좁은 간격."""
         key = int(round(depth * 1000))
+        depth = key / 1000.0  # mm 단위로 맞춘 깊이로 계산한다. 그래야 앞서 무엇을 계산했는지와 상관없이 같은 값이 나온다
         if key not in self._clear_cache:
             kin, data = self.kin, self.kin.data
             out = []

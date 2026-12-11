@@ -33,11 +33,15 @@ class MotionParams:
     waypoint_step: float
     approach_height: float
     settle_time: float
+    transit_height: float
 
     @classmethod
     def from_config(cls, cfg: Config) -> "MotionParams":
         m = cfg.motion
-        return cls(float(m.free_speed), float(m.max_joint_speed), float(m.waypoint_step), float(m.approach_height), float(m.settle_time))
+        return cls(
+            float(m.free_speed), float(m.max_joint_speed), float(m.waypoint_step), float(m.approach_height),
+            float(m.settle_time), float(m.transit_height),
+        )
 
 
 class ArmDriver:
@@ -59,6 +63,13 @@ class ArmDriver:
         self.params = params
         self.tool_y_range = tool_y_range  # 상대 팔과 부딪히지 않는 범위
         self.q = self.home.copy()  # 마지막으로 보낸 목표
+        # 이동 자세: 대기 자세의 그리퍼 끝 자리에서 도구를 아래로 두고 높이 든 자세.
+        # 벨트 위를 오갈 때는 이 높이를 지켜 쌓인 박스를 건드리지 않는다.
+        home_tip = self.mount.to_world(self.kin.fk(self.home)[0])
+        transit = self.solve([home_tip[0], home_tip[1], params.transit_height], None, self.home)
+        if transit is None:
+            raise RuntimeError("이동 자세를 만들지 못했다. motion.transit_height를 확인한다.")
+        self.transit = transit
 
     # ---- 계획 ----
     def solve(
@@ -139,18 +150,27 @@ class ArmDriver:
             if move_needed:
                 self.move_to(q, speed)
 
-    def leave_home(self, q_target: np.ndarray) -> None:
-        """대기 자세에서 나간다. 먼저 접은 채로 방향을 돌리고, 그다음 팔을 편다."""
-        turned = self.q.copy()
-        turned[0] = q_target[0]
-        self.move_to(turned)
+    def _glide(self, q_target: np.ndarray) -> None:
+        """지금 자세에서 `q_target`까지 그리퍼 끝이 직선으로 가게 움직인다(도구 축은 아래)."""
+        path = self.plan_line(self.tip(), self.mount.to_world(self.kin.fk(q_target)[0]), None, self.q)
+        if path:
+            self.follow(path[1:])
         self.move_to(q_target)
 
+    def leave_home(self, q_target: np.ndarray) -> None:
+        """대기 자세에서 나간다. 제자리에서 들어 올리고, 든 채로 방향을 돌린 뒤, 높이를 지키며 목표 위로 간다."""
+        self.move_to(self.transit)
+        turned = self.transit.copy()
+        turned[0] = q_target[0]
+        self.move_to(turned)
+        self._glide(q_target)
+
     def go_home(self) -> None:
-        """대기 자세로 돌아간다. 먼저 팔을 접고, 그다음 방향을 돌린다."""
-        folded = self.home.copy()
-        folded[0] = self.q[0]
-        self.move_to(folded)
+        """대기 자세로 돌아간다. 높이를 지키며 팔을 당기고, 방향을 돌린 뒤, 내려 접는다."""
+        turned = self.transit.copy()
+        turned[0] = self.q[0]
+        self._glide(turned)
+        self.move_to(self.transit)
         self.move_to(self.home)
 
     def settle(self) -> None:
@@ -311,7 +331,7 @@ class IKPicker(Picker):
         for pick_yaw in (grasp.yaw, wrap_angle(grasp.yaw + math.pi)):
             n = np.array([math.cos(pick_yaw), math.sin(pick_yaw)])
             approach = center - n * (grasp.width / 2.0 + clearance)  # 고정 손가락이 박스 옆면에서 떨어진 자리
-            touch = center - n * (grasp.width / 2.0 + 0.001)  # 고정 손가락이 박스 옆면에 닿는 자리
+            touch = center - n * (grasp.width / 2.0 - float(self.pick.press))  # 고정 손가락이 박스 옆면을 살짝 누르는 자리
             above = driver.solve([*approach, top], pick_yaw, yaw_symmetric=False)
             if above is None:
                 continue
@@ -325,7 +345,7 @@ class IKPicker(Picker):
                 return pick
             for place_yaw in (wrap_angle(target.yaw + grasp.offset), wrap_angle(target.yaw + grasp.offset + math.pi)):
                 m = np.array([math.cos(place_yaw), math.sin(place_yaw)])
-                spot = np.array(target.center) - m * (grasp.width / 2.0 + 0.001)
+                spot = np.array(target.center) - m * (grasp.width / 2.0 - float(self.pick.press))
                 release_z = target.surface_height + float(self.pick.release_height) + below
                 carry = driver.plan_arc([*touch, top], [*spot, top], pick_yaw, place_yaw, lift[-1])
                 lower = carry and driver.plan_line([*spot, top], [*spot, release_z], place_yaw, carry[-1], False)
@@ -340,8 +360,8 @@ class IKPicker(Picker):
                     best = {**pick, "carry": carry, "lower": lower, "back": back, "rise": rise}
         return best
 
-    def can_pick(self, box: BoxObservation) -> bool:
-        return self._plan(box, None) is not None
+    def can_pick(self, box: BoxObservation, target: PlaceTarget | None = None) -> bool:
+        return self._plan(box, target) is not None
 
     # ---- 실행 ----
     def _holding(self, width: float) -> bool:
@@ -375,6 +395,10 @@ class IKPicker(Picker):
         arm.set_gripper(open_angle, float(self.pick.open_time))
         driver.leave_home(plan["above"])
         driver.follow(plan["down"])
+        if driver.tracking_error() > float(self.pick.stall_error):
+            # 내려가는 길에 무언가에 걸렸다(틈이 없는 박스를 집으려 한 경우). 누르지 않고 물러난다.
+            driver.follow(plan["lift"][-1:])
+            return finish(False, "grasp_failed", "내려가다 막혔다")
         driver.follow(plan["slide"], 0.05)
         self.monitor.mark()
         arm.set_gripper(closed, float(self.pick.close_time))

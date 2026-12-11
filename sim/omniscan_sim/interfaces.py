@@ -231,8 +231,8 @@ class Picker(ABC):
     """
 
     @abstractmethod
-    def can_pick(self, box: BoxObservation) -> bool:
-        ...
+    def can_pick(self, box: BoxObservation, target: PlaceTarget | None = None) -> bool:
+        """이 박스를 집을 수 있는가. `target`을 주면 거기에 놓는 것까지 본다."""
 
     @abstractmethod
     def pick_and_place(self, box: BoxObservation, target: PlaceTarget) -> SkillResult:
@@ -280,6 +280,22 @@ class ScanStation(ABC):
         """판독이 끝난 박스를 내보낸다(벨트를 다시 움직이는 것에 해당)."""
 
 
+class IsolationStation(ABC):
+    """격리 트레이와 사람에게 넘기기.
+
+    시뮬레이션은 박스의 정답 위치로 트레이 안인지 보고, 넘긴 박스는 장면에서 치운다.
+    실제로는 사람에게 알리고 치워질 때까지 기다리는 것이 들어간다.
+    """
+
+    @abstractmethod
+    def contains(self, box_id: int) -> bool:
+        """박스가 격리 트레이 안에 있는가."""
+
+    @abstractmethod
+    def hand_over(self, box_id: int) -> None:
+        """사람이 박스를 가져간다(트레이에 있든, 벨트에 남았든, 바닥에 떨어졌든)."""
+
+
 @dataclass
 class Workcell:
     """작업 논리가 쓰는 장비 묶음."""
@@ -293,3 +309,4 @@ class Workcell:
     scan_station: ScanStation | None = None
     scan_target: PlaceTarget | None = None
     tray_target: PlaceTarget | None = None
+    isolation: IsolationStation | None = None
