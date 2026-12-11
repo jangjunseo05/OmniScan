@@ -43,11 +43,18 @@ gripper:                     # 손가락 충돌 형상을 단순 도형으로 �
   pad_friction: 1.5          # 가정. TPU 패드
   pad_torsional_friction: 0.02
   pad_half_width: 0.007
+  max_torque: 1.0            # 가정. 그리퍼 서보의 토크 제한(N·m). 모델 기본값 3.35로는 가벼운 박스에 접촉이 깊게 파고든다
+  pad_solref: [0.005, 1.0]   # 패드 접촉을 기본값(0.02)보다 단단하게
 
 scan_slot:                   # 판독 카메라가 내려다보는 자리. 벨트 위, 작업 구역의 하류
-  center: [0.19, 0.0]
-  yaw: 0                     # 박스의 긴 변이 놓일 방향
+  center: [0.17, 0.0]
+  yaw: 0                     # 박스의 길이 방향이 놓일 방향
   size: [0.10, 0.08]
+  tolerance:                 # "바르게 놓기 성공" 기준. 가정(판독 카메라 시야)
+    normal: 15               # 바코드 면 법선이 수직에서 벗어난 각 (deg)
+    position: 0.015          # 박스 중심과 슬롯 중심의 거리 (m)
+    yaw: 15                  # 회전 오차 (deg)
+  yaw_period: 180            # 가정. 바코드는 180도 돌려 놓아도 읽힌다고 본다
 
 isolation_tray:              # 끝까지 처리하지 못한 박스를 내려놓는 곳 (벨트 밖, Arm 2 옆)
   center: [-0.17, 0.15]
@@ -85,7 +92,7 @@ grasp:                           # 위에서 내려 집는 동작의 치수. 그
   min_width: 0.010
   max_width: 0.065
   max_depth: 0.025               # 손가락이 박스 윗면 아래로 내려가는 최대 깊이
-  floor_clearance: 0.006         # 손가락 끝과 받치는 면 사이 여유
+  floor_clearance: 0.009         # 손가락 끝(gripperframe)과 받치는 면 사이 여유. 손가락이 이보다 4~7mm 더 내려온다
   finger_clearance: 0.008        # 접근할 때 박스 옆면과 손가락 사이 여유
   finger_thickness: 0.012        # 집는 방향의 손가락 두께
   finger_width: 0.020            # 손가락 폭 (여유 포함)
@@ -111,3 +118,14 @@ push:
   retreat: 0.008                 # 밀고 난 뒤 들어 올리기 전에 뒤로 물러나는 거리
   stall_error: 0.06              # 밀다가 관절 추종 오차(rad)가 이보다 커지면 막힌 것으로 보고 멈춘다
   keep_y: 0.045                  # 박스 중심을 벨트 중심선에서 이 거리 밖으로 밀어내지 않는다(두 팔이 모두 닿는 띠)
+
+pick:                            # Arm 2의 집어서 놓기 (스크립트 제어)
+  fixed_clearance: 0.006         # 내려갈 때 고정 손가락과 박스 옆면 사이 여유
+  jaw_clearance: 0.003           # 내려갈 때 움직이는 손가락과 박스 윗모서리 사이 여유(손가락이 비스듬해 끝은 더 벌어진다)
+  release_backoff: 0.003         # 놓은 뒤 올리기 전에 고정 손가락을 박스에서 떼는 거리
+  close_time: 0.4
+  open_time: 0.3
+  carry_speed: 0.20              # 박스를 들고 움직일 때 속도 (m/s)
+  release_height: 0.002          # 놓을 때 박스 바닥과 받치는 면 사이 거리
+  hold_ratio: 0.6                # 닫은 뒤 손가락 간격이 박스 폭의 이 비율보다 작으면 못 잡은 것으로 본다
+  lift_check: 0.02               # 들어 올린 뒤 이만큼 이상 따라 올라온 박스를 "집혔다"고 본다

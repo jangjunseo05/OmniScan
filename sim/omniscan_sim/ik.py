@@ -218,24 +218,104 @@ class ArmKinematics:
         return IKResult(q.copy(), bool(success), pos_err, tilt, float(yaw_err), iteration)
 
     # ---- 그리퍼 ----
-    def jaw_tip_gap(self, gripper_q: float) -> float:
-        """그리퍼 관절각에서 두 손가락 끝 사이의 간격(m). 메시의 꼭짓점으로 잰다."""
+    def _jaw_tip_point(self) -> tuple[int, np.ndarray]:
+        """움직이는 손가락 끝 안쪽의 한 점(손가락 몸체 좌표). 닫은 자세의 메시에서 찾는다."""
+        if getattr(self, "_jaw_tip", None) is None:
+            self._set_q(np.zeros(5), self.gripper_range[0])
+            rot = self.data.site_xmat[self.site_id].reshape(3, 3)
+            origin = self.data.site_xpos[self.site_id]
+            body = self.model.body("moving_jaw_so101_v1").id
+            best = None
+            for geom in range(self.model.ngeom):
+                if self.model.geom_bodyid[geom] != body or self.model.geom_dataid[geom] < 0:
+                    continue
+                mesh = self.model.geom_dataid[geom]
+                start = self.model.mesh_vertadr[mesh]
+                verts = self.model.mesh_vert[start : start + self.model.mesh_vertnum[mesh]]
+                world = verts @ self.data.geom_xmat[geom].reshape(3, 3).T + self.data.geom_xpos[geom]
+                local = (world - origin) @ rot
+                near_tip = np.nonzero(local[:, 0] > local[:, 0].max() - 0.012)[0]
+                index = near_tip[np.argmin(local[near_tip, 2])]
+                if best is None or local[index, 2] < best[0]:
+                    body_rot = self.data.xmat[body].reshape(3, 3)
+                    best = (local[index, 2], body_rot.T @ (world[index] - self.data.xpos[body]))
+            self._jaw_tip = (body, best[1])
+        return self._jaw_tip
+
+    def jaw_tip(self, gripper_q: float) -> np.ndarray:
+        """움직이는 손가락 끝 안쪽 점의 위치(gripperframe 좌표). x는 도구 축, z는 집는 방향."""
+        body, point = self._jaw_tip_point()
         self._set_q(np.zeros(5), gripper_q)
+        world = self.data.xmat[body].reshape(3, 3) @ point + self.data.xpos[body]
         rot = self.data.site_xmat[self.site_id].reshape(3, 3)
-        origin = self.data.site_xpos[self.site_id]
-        jaw_body = self.model.body("moving_jaw_so101_v1").id
-        gaps = []
-        for geom in range(self.model.ngeom):
-            if self.model.geom_bodyid[geom] != jaw_body or self.model.geom_dataid[geom] < 0:
-                continue
-            mesh = self.model.geom_dataid[geom]
-            start = self.model.mesh_vertadr[mesh]
-            verts = self.model.mesh_vert[start : start + self.model.mesh_vertnum[mesh]]
-            world = verts @ self.data.geom_xmat[geom].reshape(3, 3).T + self.data.geom_xpos[geom]
-            local = (world - origin) @ rot
-            near_tip = local[local[:, 0] > local[:, 0].max() - 0.012]
-            gaps.append(float(near_tip[:, 2].min()))
-        return min(gaps)
+        return (world - self.data.site_xpos[self.site_id]) @ rot
+
+    def jaw_tip_gap(self, gripper_q: float) -> float:
+        """그리퍼 관절각에서 두 손가락 끝 사이의 간격(m).
+
+        움직이는 손가락 끝 안쪽의 한 점이 고정 손가락 안쪽 면(gripperframe의 z=0)에서 떨어진 거리다.
+        """
+        return float(self.jaw_tip(gripper_q)[2])
+
+
+class GripperGeometry:
+    """그리퍼 관절각과 손가락 사이 간격의 대응. 모델의 메시에서 잰다.
+
+    움직이는 손가락은 위쪽의 축을 중심으로 돌며 벌어진다. 그래서 벌릴수록 안쪽 면이 비스듬해져,
+    손가락 끝의 간격보다 박스 윗면 높이에서의 간격이 좁다. 박스를 감싸려면 깊이까지 따져야 한다.
+    """
+
+    def __init__(self, kin: ArmKinematics, samples: int = 160):
+        self.kin = kin
+        self.angles = np.linspace(kin.gripper_range[0], kin.gripper_range[1], samples)
+        self.gaps = np.array([kin.jaw_tip_gap(float(a)) for a in self.angles])  # 손가락 끝의 간격
+        # 끝 간격은 손가락이 옆으로 누울 때까지만 늘어난다. 그 뒤의 각도는 쓰지 않는다.
+        peak = int(np.argmax(self.gaps))
+        self.angles, self.gaps = self.angles[: peak + 1], self.gaps[: peak + 1]
+        model, data = kin.model, kin.data
+        body = model.body("moving_jaw_so101_v1").id
+        geom = next(g for g in range(model.ngeom) if model.geom_bodyid[g] == body and model.geom_dataid[g] >= 0)
+        mesh = model.geom_dataid[geom]
+        verts = model.mesh_vert[model.mesh_vertadr[mesh] : model.mesh_vertadr[mesh] + model.mesh_vertnum[mesh]]
+        kin._set_q(np.zeros(5), 0.0)
+        world = verts @ data.geom_xmat[geom].reshape(3, 3).T + data.geom_xpos[geom]
+        self._jaw_body = body
+        self._jaw_verts = (world - data.xpos[body]) @ data.xmat[body].reshape(3, 3)  # 손가락 몸체 좌표
+        self._clear_cache: dict[int, np.ndarray] = {}
+
+    @property
+    def closed_angle(self) -> float:
+        return float(self.angles[0])
+
+    def gap_for_angle(self, angle: float) -> float:
+        """손가락 끝의 간격."""
+        return float(np.interp(angle, self.angles, self.gaps))
+
+    def _clear_gaps(self, depth: float) -> np.ndarray:
+        """각도별로, 손가락 끝에서 `depth`만큼 위까지의 구간에서 가장 좁은 간격."""
+        key = int(round(depth * 1000))
+        if key not in self._clear_cache:
+            kin, data = self.kin, self.kin.data
+            out = []
+            for angle in self.angles:
+                kin._set_q(np.zeros(5), float(angle))
+                world = self._jaw_verts @ data.xmat[self._jaw_body].reshape(3, 3).T + data.xpos[self._jaw_body]
+                local = (world - data.site_xpos[kin.site_id]) @ data.site_xmat[kin.site_id].reshape(3, 3)
+                beside = local[local[:, 0] >= -depth - 0.002]  # 박스 옆면과 마주 보는 부분
+                out.append(float(beside[:, 2].min()) if len(beside) else float("inf"))
+            self._clear_cache[key] = np.array(out)
+        return self._clear_cache[key]
+
+    def angle_to_clear(self, width: float, depth: float) -> float | None:
+        """폭 `width`인 물체를 깊이 `depth`까지 감쌀 수 있는 가장 작은 관절각. 못 감싸면 None."""
+        gaps = self._clear_gaps(depth)
+        # 손가락이 박스 윗면보다 위로 완전히 돌아 올라간 각도(inf)는 감싼 것이 아니므로 뺀다.
+        enough = np.nonzero((gaps >= width) & np.isfinite(gaps))[0]
+        return float(self.angles[enough[0]]) if len(enough) else None
+
+    def max_clear_width(self, depth: float) -> float:
+        gaps = self._clear_gaps(depth)
+        return float(gaps[np.isfinite(gaps)].max())
 
 
 @dataclass(frozen=True)

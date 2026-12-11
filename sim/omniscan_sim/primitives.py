@@ -12,8 +12,18 @@ from dataclasses import dataclass
 import numpy as np
 
 from .config import Config
-from .ik import ArmKinematics, ArmMount
-from .interfaces import Clock, PushAction, Pusher, RobotArm, SkillResult
+from .ik import ArmKinematics, ArmMount, GripperGeometry, angle_diff, wrap_angle
+from .interfaces import (
+    BoxObservation,
+    Clock,
+    GraspMonitor,
+    Picker,
+    PlaceTarget,
+    PushAction,
+    Pusher,
+    RobotArm,
+    SkillResult,
+)
 
 
 @dataclass(frozen=True)
@@ -51,27 +61,64 @@ class ArmDriver:
         self.q = self.home.copy()  # 마지막으로 보낸 목표
 
     # ---- 계획 ----
-    def solve(self, point, yaw: float | None, q_init: np.ndarray | None = None) -> np.ndarray | None:
-        """작업면 좌표의 점에 그리퍼 끝을 두는 관절각. 닿지 않으면 None."""
+    def solve(
+        self, point, yaw: float | None, q_init: np.ndarray | None = None, yaw_symmetric: bool = True
+    ) -> np.ndarray | None:
+        """작업면 좌표의 점에 그리퍼 끝을 두는 관절각. 닿지 않으면 None.
+
+        yaw는 집는 방향(고정 손가락에서 움직이는 손가락 쪽)의 방향각이다.
+        yaw_symmetric이면 180도 뒤집힌 방향도 허용한다.
+        """
         if not self.tool_y_range[0] <= point[1] <= self.tool_y_range[1]:
             return None
         base_yaw = None if yaw is None else self.mount.yaw_to_base(yaw)
-        result = self.kin.solve(self.mount.to_base(point), yaw=base_yaw, q_init=q_init, max_iter=120)
+        result = self.kin.solve(
+            self.mount.to_base(point), yaw=base_yaw, q_init=q_init, yaw_symmetric=yaw_symmetric, max_iter=120
+        )
         return result.q if result.success else None
 
-    def plan_line(self, start, end, yaw: float | None, q_init: np.ndarray | None) -> list[np.ndarray] | None:
-        """start에서 end까지 직선으로 가는 관절 경로. start의 해부터 포함한다."""
-        start, end = np.asarray(start, dtype=float), np.asarray(end, dtype=float)
-        count = max(1, int(math.ceil(np.linalg.norm(end - start) / self.params.waypoint_step)))
+    def _chain(self, points, yaws, q_init, yaw_symmetric: bool) -> list[np.ndarray] | None:
         path, q = [], q_init
-        for index in range(count + 1):
-            q = self.solve(start + (end - start) * index / count, yaw, q)
+        for point, yaw in zip(points, yaws):
+            q = self.solve(point, yaw, q, yaw_symmetric)
             if q is None:
                 return None
             if path and np.abs(q - path[-1]).max() > 0.6:
-                return None  # 이웃한 점 사이에서 관절이 크게 튀면 직선을 따라가지 못한다
+                return None  # 이웃한 점 사이에서 관절이 크게 튀면 경로를 따라가지 못한다
             path.append(q)
         return path
+
+    def plan_line(
+        self, start, end, yaw: float | None, q_init: np.ndarray | None, yaw_symmetric: bool = True
+    ) -> list[np.ndarray] | None:
+        """start에서 end까지 직선으로 가는 관절 경로. start의 해부터 포함한다."""
+        start, end = np.asarray(start, dtype=float), np.asarray(end, dtype=float)
+        count = max(1, int(math.ceil(np.linalg.norm(end - start) / self.params.waypoint_step)))
+        points = [start + (end - start) * index / count for index in range(count + 1)]
+        return self._chain(points, [yaw] * len(points), q_init, yaw_symmetric)
+
+    def plan_arc(self, start, end, yaw_start: float, yaw_end: float, q_init: np.ndarray | None) -> list[np.ndarray] | None:
+        """어깨 회전축 둘레로 돌아가는 경로. 반지름·각도·높이·회전각을 고르게 바꾼다.
+
+        직선으로 가면 팔 가까이의 닿지 않는 곳을 지날 수 있어, 멀리 옮길 때는 이 경로를 쓴다.
+        """
+        origin = np.array([*self.kin.pan_origin, 0.0])
+        a = self.mount.to_base(start) - origin
+        b = self.mount.to_base(end) - origin
+        r0, r1 = math.hypot(a[0], a[1]), math.hypot(b[0], b[1])
+        t0, t1 = math.atan2(a[1], a[0]), math.atan2(b[1], b[0])
+        turn = angle_diff(t1, t0)
+        yaw_turn = angle_diff(yaw_end, yaw_start)
+        length = max(abs(turn) * max(r0, r1), abs(r1 - r0), abs(b[2] - a[2]), abs(yaw_turn) * 0.03)
+        count = max(1, int(math.ceil(length / (self.params.waypoint_step * 1.5))))
+        points, yaws = [], []
+        for index in range(count + 1):
+            f = index / count
+            r, t = r0 + (r1 - r0) * f, t0 + turn * f
+            base_point = origin + np.array([r * math.cos(t), r * math.sin(t), a[2] + (b[2] - a[2]) * f])
+            points.append(self.mount.to_world(base_point))
+            yaws.append(wrap_angle(yaw_start + yaw_turn * f))
+        return self._chain(points, yaws, q_init, yaw_symmetric=False)
 
     # ---- 실행 ----
     def _duration(self, q_from: np.ndarray, q_to: np.ndarray, speed: float) -> float:
@@ -186,3 +233,178 @@ class IKPusher(Pusher):
         driver.go_home()
         driver.settle()
         return SkillResult(status != "blocked", status, self.clock.now() - started)
+
+
+@dataclass(frozen=True)
+class GraspChoice:
+    """박스를 어느 방향으로 집을지."""
+
+    yaw: float  # 집는 방향의 방향각 (180도 뒤집어도 같은 집기다)
+    width: float  # 집는 방향의 박스 폭
+    offset: float  # 집는 방향이 박스의 길이 방향과 이루는 각 (0 또는 90도)
+
+
+class IKPicker(Picker):
+    """Arm 2의 집어서 놓기를 스크립트로 구현한 것.
+
+    위에서 내려 집기 → 들어 올리기 → 옮기기 → 방향 맞춰 놓기 → 대기 자세.
+    실제 Arm 2는 URDF 없이 모방학습 정책으로 움직인다. 이 구현은 정책을 대신하는 것이 아니라
+    배치와 동작 순서가 성립하는지 확인하고 나중에 시연 데이터를 만드는 데 쓰려는 것이다.
+
+    결과 status
+      placed        놓았다(바르게 놓였는지는 ScanStation이 판정한다)
+      unreachable   역기구학으로 경로를 만들지 못했다
+      grasp_failed  집지 못했다(닫았는데 잡힌 것이 없거나, 들어 올렸는데 따라오지 않았다)
+      double_pick   두 개 이상이 함께 들렸다. 내려놓고 끝낸다
+      dropped       들어 올린 뒤 옮기다가 놓쳤다
+    """
+
+    def __init__(self, driver: ArmDriver, clock: Clock, cfg: Config, monitor: GraspMonitor, gripper: GripperGeometry):
+        self.driver = driver
+        self.clock = clock
+        self.monitor = monitor
+        self.gripper = gripper
+        self.grasp = cfg.grasp
+        self.pick = cfg.pick
+        self._plan_cache: tuple[tuple, dict | None] | None = None
+
+    # ---- 집는 방법 ----
+    def choose_grasp(self, box: BoxObservation) -> GraspChoice | None:
+        """인지가 정한 집는 방향을 쓴다. 없으면(파지 불가 판정) 폭이 맞는 좁은 쪽을 고른다."""
+        lo, hi = float(self.grasp.min_width), float(self.grasp.max_width)
+        if box.grasp_yaw is not None and box.grasp_width is not None:
+            offset = abs(angle_diff(box.grasp_yaw, box.yaw, math.pi))
+            return GraspChoice(box.grasp_yaw, box.grasp_width, 0.0 if offset < math.pi / 4 else math.pi / 2)
+        for width, offset in sorted(((box.size[1], math.pi / 2), (box.size[0], 0.0))):
+            if lo <= width <= hi:
+                return GraspChoice(wrap_angle(box.yaw + offset), width, offset)
+        return None
+
+    def _finger_height(self, box: BoxObservation) -> tuple[float, float]:
+        """집을 때 손가락 끝 높이와, 그 높이에서 박스 바닥까지의 거리."""
+        depth = min(float(self.grasp.max_depth), box.size[2] - float(self.grasp.floor_clearance))
+        finger_z = box.top_height - depth
+        return finger_z, box.size[2] - depth
+
+    # ---- 계획 ----
+    def _plan(self, box: BoxObservation, target: PlaceTarget | None) -> dict | None:
+        key = (box, target)
+        if self._plan_cache is not None and self._plan_cache[0] == key:
+            return self._plan_cache[1]
+        plan = self._make_plan(box, target)
+        self._plan_cache = (key, plan)
+        return plan
+
+    def _make_plan(self, box: BoxObservation, target: PlaceTarget | None) -> dict | None:
+        grasp = self.choose_grasp(box)
+        if grasp is None or box.size[2] <= float(self.grasp.floor_clearance) + 0.004:
+            return None
+        driver = self.driver
+        top = driver.params.approach_height
+        finger_z, below = self._finger_height(box)
+        clearance = float(self.pick.fixed_clearance)
+        open_angle = self._open_for(grasp.width, box.top_height - finger_z)
+        if open_angle is None:
+            return None  # 그리퍼가 이 폭을 감싸지 못한다
+        center = np.array(box.position[:2])
+        best, best_cost = None, math.inf
+        for pick_yaw in (grasp.yaw, wrap_angle(grasp.yaw + math.pi)):
+            n = np.array([math.cos(pick_yaw), math.sin(pick_yaw)])
+            approach = center - n * (grasp.width / 2.0 + clearance)  # 고정 손가락이 박스 옆면에서 떨어진 자리
+            touch = center - n * (grasp.width / 2.0 + 0.001)  # 고정 손가락이 박스 옆면에 닿는 자리
+            above = driver.solve([*approach, top], pick_yaw, yaw_symmetric=False)
+            if above is None:
+                continue
+            down = driver.plan_line([*approach, top], [*approach, finger_z], pick_yaw, above, False)
+            slide = down and driver.plan_line([*approach, finger_z], [*touch, finger_z], pick_yaw, down[-1], False)
+            lift = slide and driver.plan_line([*touch, finger_z], [*touch, top], pick_yaw, slide[-1], False)
+            if not lift:
+                continue
+            pick = {"above": above, "down": down, "slide": slide, "lift": lift, "yaw": pick_yaw, "width": grasp.width, "open": open_angle}
+            if target is None:
+                return pick
+            for place_yaw in (wrap_angle(target.yaw + grasp.offset), wrap_angle(target.yaw + grasp.offset + math.pi)):
+                m = np.array([math.cos(place_yaw), math.sin(place_yaw)])
+                spot = np.array(target.center) - m * (grasp.width / 2.0 + 0.001)
+                release_z = target.surface_height + float(self.pick.release_height) + below
+                carry = driver.plan_arc([*touch, top], [*spot, top], pick_yaw, place_yaw, lift[-1])
+                lower = carry and driver.plan_line([*spot, top], [*spot, release_z], place_yaw, carry[-1], False)
+                away = spot - m * float(self.pick.release_backoff)
+                back = lower and driver.plan_line([*spot, release_z], [*away, release_z], place_yaw, lower[-1], False)
+                rise = back and driver.plan_line([*away, release_z], [*away, top], place_yaw, back[-1], False)
+                if not rise:
+                    continue
+                cost = sum(float(np.abs(b - a).sum()) for a, b in zip(carry[:-1], carry[1:]))
+                if cost < best_cost:
+                    best_cost = cost
+                    best = {**pick, "carry": carry, "lower": lower, "back": back, "rise": rise}
+        return best
+
+    def can_pick(self, box: BoxObservation) -> bool:
+        return self._plan(box, None) is not None
+
+    # ---- 실행 ----
+    def _holding(self, width: float) -> bool:
+        """서보 각도로 본 손가락 간격이 박스 폭에 가까운가. 다 닫혔으면 잡힌 것이 없다."""
+        gap = self.gripper.gap_for_angle(self.driver.arm.gripper_position())
+        return gap > width * float(self.pick.hold_ratio)
+
+    def _open_for(self, width: float, depth: float) -> float | None:
+        """박스를 여유 있게 감싸는 그리퍼 각도. 손가락이 비스듬히 벌어지므로 깊이까지 따진다."""
+        need = width + float(self.pick.fixed_clearance) + float(self.pick.jaw_clearance)
+        return self.gripper.angle_to_clear(need, depth)
+
+    def pick_and_place(self, box: BoxObservation, target: PlaceTarget) -> SkillResult:
+        started = self.clock.now()
+        plan = self._plan(box, target)
+        if plan is None:
+            return SkillResult(False, "unreachable", 0.0, "역기구학으로 집어서 놓는 경로를 만들지 못했다")
+        driver, arm = self.driver, self.driver.arm
+        width = plan["width"]
+        open_angle = plan["open"]
+        closed = self.gripper.closed_angle
+        carry_speed = float(self.pick.carry_speed)
+        rise = float(self.pick.lift_check)
+
+        def finish(success: bool, status: str, detail: str = "", extra: tuple[int, ...] = ()) -> SkillResult:
+            driver.go_home()
+            driver.settle()
+            return SkillResult(success, status, self.clock.now() - started, detail, extra)
+
+        # 집기
+        arm.set_gripper(open_angle, float(self.pick.open_time))
+        driver.leave_home(plan["above"])
+        driver.follow(plan["down"])
+        driver.follow(plan["slide"], 0.05)
+        self.monitor.mark()
+        arm.set_gripper(closed, float(self.pick.close_time))
+        if not self._holding(width):
+            arm.set_gripper(open_angle, float(self.pick.open_time))
+            driver.follow(plan["lift"])
+            return finish(False, "grasp_failed", "닫았는데 잡힌 것이 없다")
+        driver.follow(plan["lift"], carry_speed)
+        driver.settle()
+        lifted = self.monitor.raised(rise)
+        if box.id not in lifted or not self._holding(width):
+            arm.set_gripper(open_angle, float(self.pick.open_time))
+            return finish(False, "grasp_failed", "들어 올렸는데 박스가 따라오지 않았다")
+        extra = tuple(i for i in lifted if i != box.id)
+        if extra:
+            # 두 개를 함께 집었다. 제자리에 내려놓는다.
+            driver.follow(list(reversed(plan["lift"])), carry_speed)
+            arm.set_gripper(open_angle, float(self.pick.open_time))
+            driver.follow(plan["lift"])
+            return finish(False, "double_pick", "두 개 이상이 함께 들렸다", extra)
+
+        # 옮겨서 놓기
+        driver.follow(plan["carry"], carry_speed)
+        driver.settle()
+        if box.id not in self.monitor.raised(rise) or not self._holding(width):
+            arm.set_gripper(open_angle, float(self.pick.open_time))
+            return finish(False, "dropped", "옮기다가 놓쳤다")
+        driver.follow(plan["lower"], carry_speed)
+        driver.settle()
+        arm.set_gripper(open_angle, float(self.pick.open_time))
+        driver.follow(plan["back"], 0.05)
+        driver.follow(plan["rise"])
+        return finish(True, "placed")

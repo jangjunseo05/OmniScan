@@ -12,7 +12,9 @@ import numpy as np
 
 from .config import Config
 from .ik import ARM_JOINTS, GRIPPER_JOINT
-from .interfaces import Camera, CameraFrame, Clock, RobotArm
+from .ik import angle_diff
+from .interfaces import Camera, CameraFrame, Clock, GraspMonitor, PlacementJudgement, RobotArm, ScanStation
+from .scene import BARCODE_AXES
 from .scene import ARM_NAMES, PARKING_X, BoxSpec, SceneInfo, build_model, generate_pile
 
 
@@ -122,6 +124,56 @@ class SimCamera(Camera):
             segmentation=seg,
         )
         return frame, geom_ids
+
+
+class SimGraspMonitor(GraspMonitor):
+    """박스의 정답 높이로 무엇이 들려 올라갔는지 본다."""
+
+    def __init__(self, world: "SimWorld"):
+        self.world = world
+        self._heights: dict[int, float] = {}
+
+    def mark(self) -> None:
+        self._heights = {i: float(self.world.box_pos(i)[2]) for i in self.world.active_boxes()}
+
+    def raised(self, min_rise: float) -> tuple[int, ...]:
+        world = self.world
+        return tuple(
+            i for i, before in self._heights.items() if i not in world.removed and world.box_pos(i)[2] - before > min_rise
+        )
+
+
+class SimScanStation(ScanStation):
+    """스캔 슬롯. 박스의 정답 자세로 "읽을 수 있는 상태인가"를 판정한다. 디코딩은 하지 않는다."""
+
+    def __init__(self, world: "SimWorld"):
+        self.world = world
+        cfg = world.cfg.scan_slot
+        self.center = np.array(cfg.center, dtype=float)
+        self.yaw = math.radians(float(cfg.yaw))
+        self.period = math.radians(float(cfg.yaw_period))
+        self.max_normal = math.radians(float(cfg.tolerance.normal))
+        self.max_position = float(cfg.tolerance.position)
+        self.max_yaw = math.radians(float(cfg.tolerance.yaw))
+
+    def judge(self, box_id: int) -> PlacementJudgement:
+        world = self.world
+        pos, rot = world.box_pos(box_id), world.box_rot(box_id)
+        normal = rot @ np.array(BARCODE_AXES[world.specs[box_id].barcode_face])
+        normal_error = math.acos(float(np.clip(normal[2], -1.0, 1.0)))
+        position_error = float(np.linalg.norm(pos[:2] - self.center))
+        yaw_error = abs(angle_diff(math.atan2(rot[1, 0], rot[0, 0]), self.yaw, self.period))
+        problems = []
+        if normal_error > self.max_normal:
+            problems.append("normal")
+        if position_error > self.max_position:
+            problems.append("position")
+        if yaw_error > self.max_yaw:
+            problems.append("yaw")
+        return PlacementJudgement(not problems, normal_error, position_error, yaw_error, ",".join(problems))
+
+    def discharge(self, box_id: int) -> None:
+        self.world.remove_box(box_id)
 
 
 class SimWorld:

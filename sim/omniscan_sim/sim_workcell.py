@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from .ik import ArmKinematics, ArmMount
-from .interfaces import Workcell
+import math
+
+from .ik import ArmKinematics, ArmMount, GripperGeometry
+from .interfaces import PlaceTarget, Workcell
 from .perception_gt import GroundTruthPerception
-from .primitives import ArmDriver, IKPusher, MotionParams
-from .sim_backend import SimWorld
+from .primitives import ArmDriver, IKPicker, IKPusher, MotionParams
+from .sim_backend import SimGraspMonitor, SimScanStation, SimWorld
 
 _KINEMATICS: ArmKinematics | None = None
+_GRIPPER: GripperGeometry | None = None
 
 
 def shared_kinematics() -> ArmKinematics:
@@ -17,6 +20,13 @@ def shared_kinematics() -> ArmKinematics:
     if _KINEMATICS is None:
         _KINEMATICS = ArmKinematics()
     return _KINEMATICS
+
+
+def shared_gripper() -> GripperGeometry:
+    global _GRIPPER
+    if _GRIPPER is None:
+        _GRIPPER = GripperGeometry(shared_kinematics())
+    return _GRIPPER
 
 
 def make_driver(world: SimWorld, arm_name: str) -> ArmDriver:
@@ -28,10 +38,15 @@ def make_driver(world: SimWorld, arm_name: str) -> ArmDriver:
 
 def make_workcell(world: SimWorld) -> Workcell:
     cfg = world.cfg
+    slot, tray = cfg.scan_slot, cfg.isolation_tray
     return Workcell(
         clock=world.clock,
         perception=GroundTruthPerception(world),
         pusher=IKPusher(make_driver(world, "arm1"), world.clock, cfg),
         work_zone=(tuple(cfg.work_zone.x_range), tuple(cfg.work_zone.y_range)),
         surface=(tuple(cfg.surface.x_range), tuple(cfg.surface.y_range)),
+        picker=IKPicker(make_driver(world, "arm2"), world.clock, cfg, SimGraspMonitor(world), shared_gripper()),
+        scan_station=SimScanStation(world),
+        scan_target=PlaceTarget((float(slot.center[0]), float(slot.center[1])), math.radians(float(slot.yaw))),
+        tray_target=PlaceTarget((float(tray.center[0]), float(tray.center[1])), 0.0),
     )
