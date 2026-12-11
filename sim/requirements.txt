@@ -1,0 +1,6 @@
+# Windows 11, Python 3.12.10에서 설치해 확인한 버전 (2026-12-11)
+mujoco==4.1.0
+numpy==2.5.5
+PyYAML==6.0.4
+pillow==13.0.0
+pytest==9.2.0
