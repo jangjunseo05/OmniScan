@@ -1,0 +1,73 @@
+# OmniScan-Flow 시뮬레이션 기본 설정
+#
+# 길이는 m, 각도는 도(deg), 질량은 kg, 시간은 초.
+# 좌표계: 작업면(벨트 윗면)이 z=0, 벨트 진행 방향이 +x, 벨트 폭 방향이 y.
+# "가정"이라고 적힌 값은 팀이 아직 정하지 않았거나 실측하지 않은 임시 기본값이다.
+
+sim:
+  timestep: 0.002
+  settle:                    # 박스가 멈췄다고 보는 기준: 한 구간 동안 자세가 거의 변하지 않음
+    max_time: 4.0
+    window: 0.2
+    pos_tol: 0.0003          # m
+    ang_tol: 0.3             # deg
+  impratio: 10               # 타원 마찰 원뿔과 함께 써서 접촉 미끄러짐을 줄인다
+
+surface:                     # 작업면 = 정지한 벨트 윗면 (Core는 벨트를 멈추고 조작한다)
+  x_range: [-0.20, 0.30]
+  y_range: [-0.10, 0.10]
+  thickness: 0.02
+  height_above_table: 0.05   # 가정. 벨트 윗면이 탁자보다 높은 정도
+  friction: 1.0              # 가정. 실리콘 매트. 실측값 아님 (0.5, 1.5로 민감도 확인)
+
+work_zone:                   # 더미가 들어와 멈추는 구역. 밀기와 집기가 여기서 일어난다
+  x_range: [-0.12, 0.12]
+  y_range: [-0.075, 0.075]
+
+arms:
+  # base_pos의 z는 작업면 기준 높이다. 받침 높이는 M1의 도달 범위 계산으로 정했다(sim/README.md).
+  arm1:                      # 푸셔. 벨트의 -y 쪽에서 +y를 본다
+    base_pos: [0.0, -0.184, 0.05]
+    base_yaw: 90
+    home: [-90, -100, 90, 75, 0]     # 관절각(도). 벨트와 나란히 접어 카메라 시야와 상대 팔을 가리지 않는 대기 자세
+    home_gripper: -10
+  arm2:                      # 집기. 벨트의 +y 쪽에서 -y를 본다
+    base_pos: [0.0, 0.184, 0.05]
+    base_yaw: -90
+    home: [-90, -100, 90, 75, 0]
+    home_gripper: 20
+
+gripper:                     # 손가락 충돌 형상을 단순 도형으로 바꿔 쓴다 (sim/README.md의 가정 참고)
+  pad_friction: 1.5          # 가정. TPU 패드
+  pad_torsional_friction: 0.02
+  pad_half_width: 0.007
+
+scan_slot:                   # 판독 카메라가 내려다보는 자리. 벨트 위, 작업 구역의 하류
+  center: [0.19, 0.0]
+  yaw: 0                     # 박스의 긴 변이 놓일 방향
+  size: [0.10, 0.08]
+
+isolation_tray:              # 끝까지 처리하지 못한 박스를 내려놓는 곳 (벨트 밖, Arm 2 옆)
+  center: [-0.17, 0.15]
+  size: [0.12, 0.10]
+  wall_height: 0.02
+
+camera:                      # 상단 카메라. Astra S 컬러 영상 기준
+  name: top
+  position: [0.05, 0.0, 0.70]   # 가정. 갠트리 60~80cm
+  width: 640
+  height: 480
+  hfov: 63.1
+
+boxes:
+  nominal_size: [0.060, 0.040, 0.030]   # 가정. 길이, 폭, 높이
+  size_jitter: 0.30                     # 각 변을 ±30% 무작위
+  mass_range: [0.040, 0.080]
+  friction: 1.0                         # 박스끼리, 박스와 작업면 사이 (작업면 값과 같이 바꾼다)
+  barcode_face: top                     # Core 1·2단계는 바코드 상면
+  barcode_coverage: 0.6                 # 바코드 판이 그 면에서 차지하는 비율(변 기준)
+
+density:                     # 가정. 개수는 팀 미확정
+  low:    {count: 3, layout: separated, min_gap: 0.030}
+  medium: {count: 5, layout: packed, gap: 0.0006}
+  high:   {count: 8, layout: stacked, base_count: [5, 6], gap: 0.0006, drop_height: 0.004, top_jitter: 0.012}
