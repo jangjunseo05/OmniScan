@@ -31,11 +31,13 @@ arms:
     base_yaw: 90
     home: [-90, -100, 90, 75, 0]     # 관절각(도). 벨트와 나란히 접어 카메라 시야와 상대 팔을 가리지 않는 대기 자세
     home_gripper: -10
+    tool_y_range: [-0.20, 0.060]     # 그리퍼 끝이 갈 수 있는 y 범위. 건너편은 대기 중인 상대 팔과 부딪혀 6cm까지만 간다
   arm2:                      # 집기. 벨트의 +y 쪽에서 -y를 본다
     base_pos: [0.0, 0.184, 0.05]
     base_yaw: -90
     home: [-90, -100, 90, 75, 0]
     home_gripper: 20
+    tool_y_range: [-0.060, 0.20]
 
 gripper:                     # 손가락 충돌 형상을 단순 도형으로 바꿔 쓴다 (sim/README.md의 가정 참고)
   pad_friction: 1.5          # 가정. TPU 패드
@@ -63,7 +65,7 @@ boxes:
   nominal_size: [0.060, 0.040, 0.030]   # 가정. 길이, 폭, 높이
   size_jitter: 0.30                     # 각 변을 ±30% 무작위
   mass_range: [0.040, 0.080]
-  friction: 1.0                         # 박스끼리, 박스와 작업면 사이 (작업면 값과 같이 바꾼다)
+  friction: 0.4                         # 가정. 박스끼리의 마찰(골판지). 박스와 작업면 사이는 둘 중 큰 값인 작업면 값을 쓴다
   barcode_face: top                     # Core 1·2단계는 바코드 상면
   barcode_coverage: 0.6                 # 바코드 판이 그 면에서 차지하는 비율(변 기준)
 
@@ -87,3 +89,25 @@ grasp:                           # 위에서 내려 집는 동작의 치수. 그
   finger_clearance: 0.008        # 접근할 때 박스 옆면과 손가락 사이 여유
   finger_thickness: 0.012        # 집는 방향의 손가락 두께
   finger_width: 0.020            # 손가락 폭 (여유 포함)
+
+motion:
+  free_speed: 0.25               # 빈 공간을 움직일 때 그리퍼 끝의 속도 (m/s)
+  max_joint_speed: 2.5           # rad/s
+  waypoint_step: 0.01            # 직선 경로를 이 간격으로 나눠 역기구학을 푼다
+  approach_height: 0.09          # 더미 위를 지나갈 때 그리퍼 끝의 높이
+  settle_time: 0.15              # 동작 끝에서 기다리는 시간
+
+push:
+  speed: 0.08                    # 밀 때 속도 (m/s)
+  height: 0.012                  # 푸셔 끝의 높이(받치는 면 기준)
+  tool_half_depth: 0.007         # 닫은 그리퍼 끝의 치수: 미는 방향 반두께
+  tool_half_width: 0.014         # 미는 방향과 직각인 반폭
+  approach_gap: 0.012            # 박스 옆면에서 이만큼 떨어진 곳에 내려와 밀기 시작
+  max_travel: 0.06               # 한 번에 박스를 옮기는 최대 거리
+  min_travel: 0.015
+  clear_gap: 0.022               # 밀고 난 뒤 이웃과 벌어져야 하는 틈(손가락이 들어갈 폭)
+  max_pushes: 8                  # 한 더미에서 연속으로 미는 최대 횟수
+  gripper_closed: -10            # 밀 때 그리퍼 관절각(도)
+  retreat: 0.008                 # 밀고 난 뒤 들어 올리기 전에 뒤로 물러나는 거리
+  stall_error: 0.06              # 밀다가 관절 추종 오차(rad)가 이보다 커지면 막힌 것으로 보고 멈춘다
+  keep_y: 0.045                  # 박스 중심을 벨트 중심선에서 이 거리 밖으로 밀어내지 않는다(두 팔이 모두 닿는 띠)

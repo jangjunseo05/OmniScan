@@ -35,7 +35,8 @@ class GroundTruthPerception(Perception):
         frame, geom_ids = world.camera.capture_with_geoms()
         self.last_frame = frame
         seg = frame.segmentation
-        active = world.active_boxes()
+        # 작업면 밖으로 떨어진 박스는 처리 대상이 아니므로 결과에서 뺀다.
+        active = [i for i in world.active_boxes() if world.on_surface(i)]
 
         visible = {i: int((seg == i).sum()) for i in active}
         barcode_visible = {i: int((geom_ids == world.barcode_geom[i]).sum()) for i in active}
