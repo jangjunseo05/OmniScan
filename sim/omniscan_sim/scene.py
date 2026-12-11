@@ -36,7 +36,9 @@ _GRIPPER_PADS = (
     # (이름, 몸체, 중심, 반치수(y는 설정의 pad_half_width로 덮어쓴다), 패드인가)
     ("fixed_pad", _FIXED_BODY, (-0.028, 0.0, -0.006), (0.032, None, 0.005), True),
     ("palm", _FIXED_BODY, (-0.081, -0.002, 0.005), (0.019, 0.026, 0.032), False),
-    ("jaw_pad", _JAW_BODY, (-0.0195, 0.0, 0.022), (0.0255, None, 0.006), True),
+    # 움직이는 손가락은 안쪽 면이 끝에서 4mm 튀어나와 있다(턱). 몸통과 턱을 따로 둔다.
+    ("jaw_pad", _JAW_BODY, (-0.0045, 0.0, 0.022), (0.0105, None, 0.006), True),
+    ("jaw_finger", _JAW_BODY, (-0.030, 0.0, 0.025), (0.015, None, 0.005), True),
     ("jaw_base", _JAW_BODY, (-0.065, 0.0, 0.028), (0.020, 0.024, 0.010), False),
 )
 
@@ -295,7 +297,12 @@ def _prepare_arm(cfg: Config, arm: str, frames) -> mujoco.MjSpec:
         if is_pad:
             geom.condim = 4
             geom.friction = [float(cfg.gripper.pad_friction), float(cfg.gripper.pad_torsional_friction), 0.0001]
-            geom.priority = 1  # 패드와 박스의 접촉은 패드의 마찰 계수를 쓴다
+            geom.priority = 1  # 패드와 박스의 접촉은 패드의 마찰 계수와 접촉 강성을 쓴다
+            geom.solref = [float(v) for v in cfg.gripper.pad_solref]
+    torque = float(cfg.gripper.max_torque)
+    for actuator in spec.actuators:
+        if actuator.name == "gripper":
+            actuator.forcerange = [-torque, torque]
     return spec
 
 
@@ -453,3 +460,27 @@ def box_at(
         quat=tuple(float(v) for v in quat),
         barcode_face=barcode_face,
     )
+
+
+def generate_single(cfg: Config, seed: int, barcode_face: str = "top") -> list[BoxSpec]:
+    """드러난 단일 박스 하나. 작업 구역 안의 무작위 위치·회전 (Core 1단계의 투입 조건)."""
+    rng = np.random.default_rng([101, int(seed)])
+    size, mass, rgba = _random_box(rng, cfg)
+    zone_x, zone_y = cfg.work_zone.x_range, cfg.work_zone.y_range
+    half = np.array(size[:2]) / 2.0
+    while True:
+        yaw = float(rng.uniform(-math.pi, math.pi))
+        center = np.array([rng.uniform(*zone_x), rng.uniform(*zone_y)])
+        if rect_inside_range(center, half, yaw, zone_x, zone_y, margin=0.003):
+            break
+    return [
+        BoxSpec(
+            id=0,
+            size=size,
+            mass=mass,
+            pos=(float(center[0]), float(center[1]), size[2] / 2.0 + 0.001),
+            quat=tuple(float(v) for v in yaw_to_quat(yaw)),
+            barcode_face=barcode_face,
+            rgba=rgba,
+        )
+    ]

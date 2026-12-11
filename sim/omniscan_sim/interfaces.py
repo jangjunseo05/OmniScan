@@ -239,6 +239,21 @@ class Picker(ABC):
         ...
 
 
+class GraspMonitor(ABC):
+    """집은 뒤 무엇이 따라 올라왔는지 알려 준다. 못 집었는지, 두 개를 함께 집었는지 판단하는 데 쓴다.
+
+    시뮬레이션은 박스의 정답 높이를 쓴다. 실제로는 손목 카메라, 상단 뎁스, 서보 부하로 대신한다.
+    """
+
+    @abstractmethod
+    def mark(self) -> None:
+        """집기 직전의 상태를 기억한다."""
+
+    @abstractmethod
+    def raised(self, min_rise: float) -> tuple[int, ...]:
+        """`mark()` 뒤로 `min_rise` 넘게 올라간 박스의 id."""
+
+
 @dataclass(frozen=True)
 class PlacementJudgement:
     """스캔 슬롯에 놓인 박스가 읽을 수 있는 상태인가."""
