@@ -1,0 +1,88 @@
+# 작업 셀 치수 설정. 길이 mm, 무게 g, 각도 deg.
+# "임시값"은 실측 전 가정이다. 컨베이어·그리퍼를 잰 뒤 이 파일만 고치면 장면에 반영된다.
+#
+# 좌표: 트레이 중심이 (0, 0). x는 벨트 진행 방향, y는 로봇 반대쪽, z는 위.
+# 트레이 바닥, 벨트 윗면, 로봇 베이스 바닥은 같은 높이(plane_height)에 둔다.
+
+plane_height: 60            # 임시값: 책상에서 벨트 윗면까지 높이
+
+tray:
+  size: [200, 200]          # 임시값: 안쪽 가로, 세로
+  wall_height: 20
+  wall_thickness: 4
+
+belt:
+  start_x: 130              # 임시값
+  length: 600               # 임시값
+  width: 150                # 임시값
+  speed: 70                 # mm/s
+  stop_guide_x: 620         # Arm 2가 집는 위치의 멈춤 가이드
+
+arm1:
+  axis_xy: [0, -160]        # 어깨 회전축 위치
+  drop_xy: [170, 0]         # 벨트에 내려놓는 위치
+arm2:
+  axis_xy: [700, -280]
+
+turntable:
+  center_xy: [940, -280]
+  diameter: 120
+  height: 20
+
+cameras:
+  top:                      # Astra S. 트레이 바닥에서의 높이
+    distance: 525
+    hfov: 60
+    resolution: [640, 480]
+  side:                     # 트레이 중심까지 거리, 45도 위에서 내려다봄
+    distance: 500
+    elevation: 45
+    hfov: 60
+    resolution: [1920, 1080]
+  scan:
+    x: 350
+    distance: 250
+    hfov: 60
+    resolution: [1920, 1080]
+  inspect:
+    distance: 250
+    elevation: 30
+    hfov: 60
+    resolution: [1920, 1080]
+
+box:
+  size: [80, 40, 40]        # 임시값: 길이, 폭, 높이
+  wall: 1.5                 # 골판지 두께
+  shell_mass: 10            # 임시값: 빈 박스 무게
+  friction_static: 0.5      # 임시값: 실물에서 재서 바꿔야 함
+  friction_dynamic: 0.4     # 임시값
+
+content:                    # 속 물건. 모두 임시값
+  motion: fixed             # fixed: 속을 채워 고정한 박스 / loose: 속에서 구르고 미끄러지는 박스
+  seed: 7                   # 같은 값이면 같은 조합이 나온다. null이면 매번 다르게
+  shapes: [box, ball]
+  mass: [20, 80]
+  density: [0.3, 8.0]       # g/cm^3. 스티로폼보다 무겁고 쇠보다 조금 무거운 정도까지
+  box_long: [20, 60]
+  box_short: [15, 33]
+  ball_diameter: [18, 34]
+  friction: 0.4
+  restitution: 0.1          # 튀는 정도
+  ball_damping: 1.0         # 공이 굴러가다 느려지는 정도 (1/s)
+
+push_test:
+  blade_widths: [14, 30, 60]  # 비교할 푸셔 폭. 14는 SO-101 손끝 폭, 나머지는 3D 프린팅으로 붙일 후보
+
+flip_test:
+  pad_friction: [0.3, 0.5, 0.8]  # 비교할 패드 마찰계수(가정). 미끄러운 플라스틱 ~ 고무 패드
+
+# 더미 배치. xy는 트레이 기준 mm, layer는 층, yaw는 회전, barcode는 바코드가 있는 면.
+# 속 물건은 content 설정에서 무작위로 뽑는다.
+pile:
+  - {product: 0, xy: [-25, -22], layer: 0, yaw: 0,  barcode: top}
+  - {product: 1, xy: [-25, 18],  layer: 0, yaw: 0,  barcode: side}
+  - {product: 2, xy: [38, 0],    layer: 0, yaw: 90, barcode: bottom}
+  - {product: 3, xy: [-10, 0],   layer: 1, yaw: 25, barcode: top}
+
+belt_box: {product: 4, x: 350, yaw: 15, barcode: top}
+table_box: {product: 2, yaw: 30, barcode: side}

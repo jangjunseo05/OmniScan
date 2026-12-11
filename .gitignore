@@ -30,3 +30,7 @@ log/
 # 시뮬레이션
 sim/third_party/
 sim/out/
+
+# 개인용 Claude Code 파일 (각자 컴퓨터에만 둔다)
+CLAUDE.local.md
+.claude/settings.local.json
