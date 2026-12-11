@@ -71,3 +71,19 @@ density:                     # 가정. 개수는 팀 미확정
   low:    {count: 3, layout: separated, min_gap: 0.030}
   medium: {count: 5, layout: packed, gap: 0.0006}
   high:   {count: 8, layout: stacked, base_count: [5, 6], gap: 0.0006, drop_height: 0.004, top_jitter: 0.012}
+
+perception:
+  occlusion_threshold: 0.2       # 가정. 가려짐 비율이 이 값 이하여야 파지 가능
+  barcode_visible_threshold: 0.8 # 가정. 바코드 판이 이 비율 이상 보여야 "상", 아니면 "가려짐"
+  face_up_angle: 45              # 바코드 면 법선이 수직에서 이 각 이내면 위를 향한다고 본다
+  max_grasp_tilt: 15             # 박스가 이보다 기울어 있으면 위에서 집지 않는다
+  on_top_normal: 0.7             # 접촉 법선의 수직 성분이 이 값 이상이면 "위에 얹힘"으로 본다
+
+grasp:                           # 위에서 내려 집는 동작의 치수. 그리퍼 형상에서 정했다 (M4에서 폭 범위를 잰다)
+  min_width: 0.010
+  max_width: 0.065
+  max_depth: 0.025               # 손가락이 박스 윗면 아래로 내려가는 최대 깊이
+  floor_clearance: 0.006         # 손가락 끝과 받치는 면 사이 여유
+  finger_clearance: 0.008        # 접근할 때 박스 옆면과 손가락 사이 여유
+  finger_thickness: 0.012        # 집는 방향의 손가락 두께
+  finger_width: 0.020            # 손가락 폭 (여유 포함)

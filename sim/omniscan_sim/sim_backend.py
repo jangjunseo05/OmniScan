@@ -16,6 +16,9 @@ from .interfaces import Camera, CameraFrame, Clock, RobotArm
 from .scene import ARM_NAMES, PARKING_X, BoxSpec, SceneInfo, build_model, generate_pile
 
 
+_SOLO_GROUP = 5  # 박스 하나만 그릴 때 잠깐 쓰는 geom 그룹
+
+
 class SimArm(RobotArm):
     """위치 제어 구동기로 움직이는 시뮬레이션 팔."""
 
@@ -97,10 +100,18 @@ class SimCamera(Camera):
         self.position = tuple(float(v) for v in cfg.position)
 
     def capture(self) -> CameraFrame:
-        rgb = self.world.render(self.name, "rgb")
-        depth = self.world.render(self.name, "depth")
-        seg = self.world.render_box_ids(self.name)
-        return CameraFrame(
+        return self.capture_with_geoms()[0]
+
+    def capture_with_geoms(self) -> tuple[CameraFrame, np.ndarray]:
+        """장면과 함께 픽셀별 geom id(정답)를 준다. 바코드 판처럼 박스의 일부를 구분할 때 쓴다."""
+        world = self.world
+        rgb = world.render(self.name, "rgb")
+        depth = world.render(self.name, "depth")
+        geom_ids = world.render_geom_ids(self.name)
+        seg = np.full(geom_ids.shape, -1, dtype=int)
+        valid = geom_ids >= 0
+        seg[valid] = world.geom_to_box[geom_ids[valid]]
+        frame = CameraFrame(
             rgb=rgb,
             depth=depth,
             fx=self.fx,
@@ -110,6 +121,7 @@ class SimCamera(Camera):
             position=self.position,
             segmentation=seg,
         )
+        return frame, geom_ids
 
 
 class SimWorld:
@@ -139,6 +151,9 @@ class SimWorld:
         self.clock = SimClock(self)
         self.camera = SimCamera(self)
         self._renderer: mujoco.Renderer | None = None
+        self._solo_option = mujoco.MjvOption()
+        self._solo_option.geomgroup[:] = 0
+        self._solo_option.geomgroup[_SOLO_GROUP] = 1
         self.step_hooks: list = []
 
     @classmethod
@@ -262,6 +277,16 @@ class SimWorld:
         valid = geom_ids >= 0
         out[valid] = self.geom_to_box[geom_ids[valid]]
         return out
+
+    def render_solo_geom_ids(self, camera: str, box_id: int) -> np.ndarray:
+        """그 박스만 있을 때 픽셀마다 보이는 geom의 id. 가려짐 비율의 분모를 구하는 데 쓴다."""
+        geoms = [self.box_geom[box_id], self.barcode_geom[box_id]]
+        saved = self.model.geom_group[geoms].copy()
+        self.model.geom_group[geoms] = _SOLO_GROUP
+        try:
+            return self.render_geom_ids(camera, self._solo_option)
+        finally:
+            self.model.geom_group[geoms] = saved
 
     def close(self) -> None:
         if self._renderer is not None:
