@@ -8,3 +8,6 @@
 *.png binary
 *.jpg binary
 *.stl binary
+
+# 깃 훅은 OS와 상관없이 LF로 받는다 (CRLF면 실행되지 않음)
+.githooks/* text eol=lf
