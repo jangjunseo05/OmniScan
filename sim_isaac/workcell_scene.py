@@ -52,7 +52,7 @@ SETTLE_STEPS = 120
 COLLIDER_GRID = (8, 4)  # 박스 충돌 모양을 길이, 폭 방향으로 나누는 칸 수
 # 표준 SO-101 공식 URDF로 계산한 값: 손끝 높이 40mm에서 수직으로 잡을 수 있는 거리 (mm)
 REACH_VERTICAL = (54, 263)
-REACH_HORIZONTAL = (261, 434)
+PAN_LIMIT = 110  # 어깨가 정면에서 좌우로 돌 수 있는 각도 (deg)
 
 
 def mm(*v: float) -> tuple[float, ...]:
@@ -316,7 +316,7 @@ def build_workcell(cfg: dict) -> tuple[Scene, dict[str, tuple[str, list]], list[
     s = Scene(cfg)
     z0, box_h = cfg["plane_height"], cfg["box"]["size"][2]
     gray, dark, blue = (0.75, 0.75, 0.73), (0.12, 0.12, 0.13), (0.25, 0.4, 0.6)
-    s.block("/World/Desk", (450, -60, -10), (1500, 1000, 20), gray)
+    s.block("/World/Desk", (120, 0, -10), (1200, 900, 20), gray)
 
     tw, td = cfg["tray"]["size"]
     wh, wt = cfg["tray"]["wall_height"], cfg["tray"]["wall_thickness"]
@@ -337,7 +337,9 @@ def build_workcell(cfg: dict) -> tuple[Scene, dict[str, tuple[str, list]], list[
     vel.CreateSurfaceVelocityEnabledAttr(False)  # 배치 확인에서는 벨트를 멈춰 둔다
     vel.CreateSurfaceVelocityLocalSpaceAttr(False)
     vel.CreateSurfaceVelocityAttr(Gf.Vec3f(belt["speed"] / 1000, 0, 0))
-    s.block("/World/StopGuide", (belt["stop_guide_x"], 0, z0 + 12), (6, belt["width"], 24), blue)
+    iso = cfg["isolation"]
+    for tray in iso["trays"]:
+        s.block(f"/World/Isolation/{tray['name']}", (*tray["xy"], z0 / 2), (*iso["size"], z0), (0.8, 0.55, 0.5))
 
     for name, color in (("arm1", (0.95, 0.75, 0.1)), ("arm2", (0.9, 0.35, 0.2))):
         ax, ay = cfg[name]["axis_xy"]
@@ -348,17 +350,19 @@ def build_workcell(cfg: dict) -> tuple[Scene, dict[str, tuple[str, list]], list[
 
     tt = cfg["turntable"]
     tx, ty = tt["center_xy"]
-    s.block("/World/SideTable", (tx, ty, z0 / 2 - tt["height"] / 2), (200, 200, z0 - tt["height"]), gray)
+    stand = tt["diameter"] + 10
+    s.block("/World/TurntableStand", (tx, ty, z0 / 2 - tt["height"] / 2), (stand, stand, z0 - tt["height"]), gray)
     s.cylinder("/World/Turntable", (tx, ty, z0 - tt["height"] / 2), tt["diameter"] / 2, tt["height"], (0.95, 0.95, 0.95))
 
     motion = cfg["content"]["motion"]
     if motion not in ("fixed", "loose"):
         raise ValueError(f"content.motion은 fixed 또는 loose여야 한다: {motion}")
     rng = np.random.default_rng(cfg["content"]["seed"])
-    bb, tb = cfg["belt_box"], cfg["table_box"]
+    sb, tb = cfg["slot_box"], cfg["table_box"]
+    sx, sy = cfg["scan_slot_xy"]
     z_rest = z0 + box_h / 2 + 1
     placed = [(f"pile{i}", b, (*b["xy"], z_rest + b["layer"] * box_h)) for i, b in enumerate(cfg["pile"])]
-    placed += [("belt", bb, (bb["x"], 0, z_rest)), ("table", tb, (tx, ty, z_rest))]
+    placed += [("slot", sb, (sx, sy, z_rest)), ("table", tb, (tx, ty, z_rest))]
     boxes = []
     for name, b, center in placed:
         content = sample_content(rng, cfg["box"], cfg["content"])
@@ -373,37 +377,37 @@ def build_workcell(cfg: dict) -> tuple[Scene, dict[str, tuple[str, list]], list[
     cams["top"] = (s.camera("top", (0, 0, z0 + top["distance"]), (0, 0, z0), top["hfov"], top["resolution"], (0, 1, 0)), top["resolution"])
     e = math.radians(side["elevation"])
     cams["side"] = (
-        s.camera("side", (0, side["distance"] * math.cos(e), z0 + side["distance"] * math.sin(e)), (0, 0, z0), side["hfov"], side["resolution"]),
+        s.camera("side", (-side["distance"] * math.cos(e), 0, z0 + side["distance"] * math.sin(e)), (0, 0, z0), side["hfov"], side["resolution"]),
         side["resolution"],
     )
+    e = math.radians(scan["elevation"])
+    face = z0 + box_h  # 박스 윗면
     cams["scan"] = (
-        s.camera("scan", (scan["x"], 0, z0 + box_h + scan["distance"]), (scan["x"], 0, z0), scan["hfov"], scan["resolution"], (0, 1, 0)),
+        s.camera("scan", (sx + scan["distance"] * math.cos(e), sy, face + scan["distance"] * math.sin(e)), (sx, sy, face), scan["hfov"], scan["resolution"]),
         scan["resolution"],
     )
     e = math.radians(ins["elevation"])
     mid = z0 + box_h / 2
     cams["inspect"] = (
-        s.camera("inspect", (tx + ins["distance"] * math.cos(e), ty, mid + ins["distance"] * math.sin(e)), (tx, ty, mid), ins["hfov"], ins["resolution"]),
+        s.camera("inspect", (tx - ins["distance"] * math.cos(e), ty, mid + ins["distance"] * math.sin(e)), (tx, ty, mid), ins["hfov"], ins["resolution"]),
         ins["resolution"],
     )
-    cams["overview"] = (s.camera("overview", (420, -1150, 850), (450, -60, 60), 55, (1280, 720)), [1280, 720])
+    cams["overview"] = (s.camera("overview", (330, -820, 700), (110, 0, 40), 50, (1280, 720)), [1280, 720])
     return s, cams, boxes
 
 
 def print_reach(cfg: dict) -> None:
     """작업 위치가 로봇이 닿는 거리 안인지 표로 출력. 표준 SO-101 계산값 기준, 충돌은 보지 않는다."""
-    a1, a2 = np.array(cfg["arm1"]["axis_xy"]), np.array(cfg["arm2"]["axis_xy"])
-    tw, td = cfg["tray"]["size"]
-    rows = [
-        ("Arm 1 → 트레이 중심", a1, (0, 0), REACH_VERTICAL),
-        ("Arm 1 → 트레이 먼 모서리", a1, (tw / 2, td / 2), REACH_VERTICAL),
-        ("Arm 1 → 벨트 놓는 곳", a1, cfg["arm1"]["drop_xy"], REACH_VERTICAL),
-        ("Arm 2 → 벨트 멈춤 위치", a2, (cfg["belt"]["stop_guide_x"] - cfg["box"]["size"][0] / 2, 0), REACH_HORIZONTAL),
-        ("Arm 2 → 턴테이블", a2, cfg["turntable"]["center_xy"], REACH_VERTICAL),
-    ]
-    for name, axis, target, (lo, hi) in rows:
-        d = float(np.linalg.norm(np.array(target) - axis))
-        print(f"[도달] {name}: {d:.0f}mm (범위 {lo}~{hi}) {'OK' if lo <= d <= hi else '벗어남'}", flush=True)
+    common = {"트레이 중심": (0, 0), "스캔 슬롯": cfg["scan_slot_xy"], "턴테이블": cfg["turntable"]["center_xy"]}
+    isolation = {f"격리 {t['name']}": t["xy"] for t in cfg["isolation"]["trays"]}
+    lo, hi = REACH_VERTICAL
+    for arm, targets in (("arm1", common), ("arm2", common | isolation)):
+        ax, ay = cfg[arm]["axis_xy"]
+        for name, (x, y) in targets.items():
+            d = math.hypot(x - ax, y - ay)
+            pan = (math.degrees(math.atan2(y - ay, x - ax)) - cfg[arm]["facing"] + 180) % 360 - 180
+            ok = lo <= d <= hi and abs(pan) <= PAN_LIMIT
+            print(f"[도달] {arm} → {name}: {d:.0f}mm (범위 {lo}~{hi}), 어깨 {pan:+.0f}도 (±{PAN_LIMIT}) {'OK' if ok else '벗어남'}", flush=True)
 
 
 def step(n: int) -> None:
