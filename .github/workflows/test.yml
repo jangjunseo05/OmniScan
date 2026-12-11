@@ -1,0 +1,63 @@
+# PR이 열리거나 갱신될 때, 그리고 main이 바뀔 때 시뮬레이션 테스트를 돌린다.
+name: 테스트
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sim:
+    name: 시뮬레이션 테스트
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: sim/requirements.txt
+
+      - name: 렌더링 라이브러리 설치
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libglx-mesa0 libgles2 libosmesa6
+
+      - name: 파이썬 패키지 설치
+        run: python -m pip install -r sim/requirements.txt
+
+      - name: SO-101 모델 캐시
+        uses: actions/cache@v6
+        with:
+          path: sim/third_party
+          key: so101-${{ hashFiles('sim/setup_assets.py') }}
+
+      - name: SO-101 모델 내려받기
+        run: python sim/setup_assets.py
+
+      - name: 화면 없는 렌더링 방식 고르기
+        run: |
+          probe='import mujoco; m = mujoco.MjModel.from_xml_string("<mujoco><worldbody><geom size=\"0.1\"/></worldbody></mujoco>"); r = mujoco.Renderer(m, 64, 64); r.update_scene(mujoco.MjData(m)); r.render()'
+          for backend in egl osmesa; do
+            if MUJOCO_GL=$backend python -c "$probe"; then
+              echo "MUJOCO_GL=$backend" >> "$GITHUB_ENV"
+              echo "렌더링 방식: $backend"
+              exit 0
+            fi
+          done
+          echo "쓸 수 있는 렌더링 방식이 없다" >&2
+          exit 1
+
+      - name: 테스트
+        run: python -m pytest sim/tests -q --durations=5
