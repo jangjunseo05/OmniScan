@@ -1,0 +1,28 @@
+# Office 임시 파일
+~$*
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# ROS 2 (colcon)
+build/
+install/
+log/
+
+# 모델·데이터 산출물
+*.engine
+*.onnx
+*.pt
+*.bag
+*.db3
+
+# 편집기
+.vscode/
+.idea/
